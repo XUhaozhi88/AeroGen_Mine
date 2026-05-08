@@ -1,0 +1,27 @@
+# ===== Core =====
+numpy==1.26.4
+opencv-python==4.10.0.84
+imageio>=2.33
+imageio-ffmpeg>=0.5.1
+einops==0.8.0
+kornia==0.7.3
+albumentations==1.4.1
+
+# ===== PyTorch Lightning & Training =====
+pytorch-lightning==2.4.0
+torchmetrics==1.4.0
+omegaconf==2.3.0
+
+# ===== Diffusion & Transformers =====
+transformers==4.44.2
+diffusers>=0.24.0
+invisible-watermark>=0.2.0
+torch-fidelity
+
+# ===== Utilities =====
+pudb==2019.2
+streamlit>=1.37.0
+
+# ===== Git Dependencies =====
+git+https://github.com/CompVis/taming-transformers.git@master#egg=taming-transformers
+git+https://github.com/openai/CLIP.git@main#egg=clip
