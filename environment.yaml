@@ -1,0 +1,33 @@
+name: aerogen
+channels:
+  - pytorch
+  - defaults
+dependencies:
+  - python=3.10
+  - pip=23.0
+  - cudatoolkit=11.8
+  - pytorch=2.4.0
+  - torchvision=0.19.0
+  - numpy>=1.24.0
+  - pip:
+    - albumentations>=1.0.0
+    - diffusers>=0.20.0
+    - opencv-python>=4.8.0
+    - pudb>=2019.2
+    - invisible-watermark
+    - imageio>=2.31.0
+    - imageio-ffmpeg>=0.4.9
+    - pytorch-lightning>=2.0.0
+    - omegaconf>=2.3.0
+    - test-tube>=0.7.5
+    - streamlit>=1.28.0
+    - einops>=0.7.0
+    - torch-fidelity>=0.3.0
+    - transformers>=4.35.0
+    - torchmetrics>=1.0.0
+    - kornia>=0.7.0
+    - safetensors>=0.4.0
+    - accelerate>=0.25.0
+    - -e git+https://github.com/CompVis/taming-transformers.git@master#egg=taming-transformers
+    - -e git+https://github.com/openai/CLIP.git@main#egg=clip
+    - -e .
