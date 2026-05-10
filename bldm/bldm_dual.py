@@ -21,10 +21,15 @@ from ldm.util import log_txt_as_img, exists, instantiate_from_config, log_bbox_a
 from ldm.models.diffusion.ddim import DDIMSampler
 
 class BLDM(LatentDiffusion):
-    def __init__(self,condition_tokenizer,*args, **kwargs):
+    def __init__(self, condition_tokenizer, prototype_encoder=None, prototype_encoder_config=None, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.condition_tokenizer = instantiate_from_config(condition_tokenizer)
-        # self.mask_attention = instantiate_from_config(mask_attention)
+        if prototype_encoder_config is not None:
+            self.prototype_encoder = instantiate_from_config(prototype_encoder_config)
+        elif prototype_encoder is not None:
+            self.prototype_encoder = prototype_encoder
+        else:
+            self.prototype_encoder = None
         self.control_scales = [1.0] * 13
     
     @torch.no_grad()
@@ -65,7 +70,16 @@ class BLDM(LatentDiffusion):
         else:
             mask_vector = torch.zeros(1,1,1).to(self.device).to(memory_format=torch.contiguous_format).float()
 
-        return x, dict(c_crossattn=[c], bbox_control=[bboxes], category_control=[category_conditions],mask_control=[mask_conditions],mask_vector=[mask_vector])
+        return x, dict(c_crossattn=[c], bbox_control=[bboxes], category_control=[category_conditions],mask_control=[mask_conditions],mask_vector=[mask_vector], prototype_images=[self._extract_prototypes_from_batch(batch, bs)])
+
+    def _extract_prototypes_from_batch(self, batch, bs=None):
+        if 'prototype_images' not in batch or self.prototype_encoder is None:
+            return None
+        proto = batch['prototype_images']
+        if bs is not None:
+            proto = proto[:bs]
+        proto = proto.to(self.device).to(memory_format=torch.contiguous_format).float()
+        return proto
     
     def apply_model(self, x_noisy, t, cond, *args, **kwargs):
         assert isinstance(cond, dict)
@@ -78,20 +92,26 @@ class BLDM(LatentDiffusion):
 
         if isinstance(category_control[0],list):
             category_control=category_control[0]
-        # control = self.condition_tokenizer(x=x_noisy, hint=torch.cat(cond['c_concat'], 1), image_control=image_control, mask_control=mask_control, timesteps=t, context=cond_txt)
-        control = self.condition_tokenizer(text_embeddings=category_control,masks=mask_vector,boxes=bbox_control)
-        # no cut
-        # cond_txt=torch.cat((cond_txt,control),dim=1)
+
+        # Encode prototype images if available
+        prototype_embeddings = None
+        if (self.prototype_encoder is not None and
+                cond.get('prototype_images') is not None and
+                cond['prototype_images'][0] is not None):
+            proto_images = cond['prototype_images'][0]
+            B, N, C, H, W = proto_images.shape
+            proto_flat = proto_images.reshape(B * N, C, H, W)
+            proto_emb_flat = self.prototype_encoder(proto_flat)
+            prototype_embeddings = proto_emb_flat.reshape(B, N, -1)
+
+        control = self.condition_tokenizer(
+            text_embeddings=category_control,
+            masks=mask_vector,
+            boxes=bbox_control,
+            prototype_embeddings=prototype_embeddings,
+        )
         eps = diffusion_model(x=x_noisy, timesteps=t, context=cond_txt, control=control, category_control=category_control, mask_control=mask_control
                             )
-        # print(eps.shape)
-        
-            #image_control=image_control,mask_control=mask_control
-        
-        # if classifier is not None:
-        #     a=1
-        # print(eps)
-
         return eps
     
     @torch.no_grad()
@@ -182,10 +202,8 @@ class BLDM(LatentDiffusion):
         model_name=[]
         lr = self.learning_rate
         params = list(self.condition_tokenizer.parameters())
-        # for nn in self.condition_tokenizer.named_parameters():
-
-        #     print(nn)
-        # params = list(self.mask_attention.parameters())
+        if self.prototype_encoder is not None:
+            params += list(self.prototype_encoder.parameters())
         for name, p in self.model.named_parameters():
             model_name.append(name)
             # if "transformer_blocks" in name and 'attn1' not in name and 'transformer_blocks.0.norm1' not in name:

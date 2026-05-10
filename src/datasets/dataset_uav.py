@@ -44,7 +44,8 @@ class UAVDataset(Dataset):
                  resolution=512, mask_size=64, mode='train',
                  rotate_once=False, rotate_twice=False,
                  max_length=MAX_LENGTH,
-                 category_embeddings_path='./datasets/category_embeddings_visdrone.npy'):
+                 category_embeddings_path='./datasets/category_embeddings_visdrone.npy',
+                 prototypes_dir=None):
         self.image_dir = image_dir
         self.annotation_dir = annotation_dir
         self.resolution = (resolution, resolution)
@@ -54,6 +55,7 @@ class UAVDataset(Dataset):
         self.rotate_twice = rotate_twice
         self.max_length = max_length
         self.condition_dropout_prob = 0.1
+        self.prototypes_dir = prototypes_dir
 
         if os.path.exists(category_embeddings_path):
             self.category_embeddings = np.load(category_embeddings_path)
@@ -63,6 +65,27 @@ class UAVDataset(Dataset):
                   f"Using random embeddings as fallback.")
             self.category_embeddings = np.random.randn(
                 len(VISDRONE_CATEGORIES), 768).astype(np.float32)
+
+        # Load prototype library metadata
+        self.prototype_library = {}
+        self.prototype_size = 128
+        if prototypes_dir and os.path.isdir(prototypes_dir):
+            meta_path = os.path.join(prototypes_dir, 'meta.json')
+            if os.path.exists(meta_path):
+                import json
+                with open(meta_path, 'r') as f:
+                    proto_meta = json.load(f)
+                for cls_name, proto_list in proto_meta.items():
+                    if cls_name not in VISDRONE_NAME2ID:
+                        continue
+                    cls_id = VISDRONE_NAME2ID[cls_name]
+                    self.prototype_library[cls_id] = [
+                        os.path.join(prototypes_dir, p['file'])
+                        for p in proto_list
+                    ]
+                if self.prototype_library:
+                    print(f"[INFO] Loaded prototypes for "
+                          f"{len(self.prototype_library)} classes")
 
         if file_list_path and os.path.exists(file_list_path):
             with open(file_list_path, 'r') as f:
@@ -157,6 +180,7 @@ class UAVDataset(Dataset):
             mask_conditions, bboxes_out, mask_vector = self._generate_mask(
                 bboxes_8coord, self.resolution, self.mask_size)
             category_conditions = self._get_category_conditions(class_ids)
+            prototype_images = self._load_prototypes(class_ids)
 
             return dict(
                 jpg=image,
@@ -166,6 +190,7 @@ class UAVDataset(Dataset):
                 bboxes=bboxes_out,
                 category_conditions=category_conditions,
                 mask_vector=mask_vector,
+                prototype_images=prototype_images,
             )
         else:
             # Inference / display mode (no image)
@@ -188,6 +213,9 @@ class UAVDataset(Dataset):
                 category_conditions=category_conditions,
                 category_labels=category_labels,
                 mask_vector=mask_vector,
+                prototype_images=np.zeros(
+                    (self.max_length, 3, self.prototype_size,
+                     self.prototype_size), dtype=np.float32),
             )
 
     def _parse_visdrone_annotation(self, annot_path):
@@ -293,6 +321,41 @@ class UAVDataset(Dataset):
         if return_labels:
             return np.stack(category_conditions), np.array(labels)
         return np.stack(category_conditions)
+
+    def _load_prototypes(self, class_ids):
+        """
+        For each object, randomly select a prototype patch from its class library.
+        Returns tensor of shape [max_length, 3, self.prototype_size, self.prototype_size].
+        Padded slots are filled with zeros.
+        """
+        prototype_images = np.zeros(
+            (self.max_length, 3, self.prototype_size, self.prototype_size),
+            dtype=np.float32,
+        )
+        if not self.prototype_library:
+            return prototype_images
+
+        for i, cid in enumerate(class_ids):
+            if i >= self.max_length:
+                break
+            if cid not in self.prototype_library:
+                continue
+            paths = self.prototype_library[cid]
+            if not paths:
+                continue
+            proto_path = random.choice(paths)
+            try:
+                img = cv2.imread(proto_path)
+                if img is None:
+                    continue
+                img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+                img = cv2.resize(img, (self.prototype_size, self.prototype_size))
+                img = (img.astype(np.float32) / 127.5) - 1.0
+                prototype_images[i] = img.transpose(2, 0, 1)
+            except Exception:
+                continue
+
+        return prototype_images
 
 
 def _random_rotation(image, bboxes, degrees):
