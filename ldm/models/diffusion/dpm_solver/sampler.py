@@ -12,11 +12,11 @@ class DPMSolverSampler(object):
         to_torch = lambda x: x.clone().detach().to(torch.float32).to(model.device)
         self.register_buffer('alphas_cumprod', to_torch(model.alphas_cumprod))
 
-    def register_buffer(self, name, attr):
+    def register_buffer(self, name, attr, *args, **kwargs):
         if type(attr) == torch.Tensor:
             if attr.device != torch.device("cuda"):
                 attr = attr.to(torch.device("cuda"))
-        setattr(self, name, attr)
+        super().register_buffer(name, attr, *args, **kwargs)
 
     @torch.no_grad()
     def sample(self,

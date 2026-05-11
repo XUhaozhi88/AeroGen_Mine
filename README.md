@@ -13,30 +13,40 @@ conda create -n aerogen python=3.12
 conda activate aerogen
 ```
 
-### 2. 安装 PyTorch（CUDA 12.4）
+### 2. 安装 PyTorch（CUDA 12.8）
 
 ```bash
-pip install torch==2.5.1+cu124 torchvision==0.20.1+cu124 --index-url https://download.pytorch.org/whl/cu124
+pip install torch==2.8.0+cu128 torchvision==0.23.0+cu128 --index-url https://download.pytorch.org/whl/cu128
 ```
 
 ### 3. 安装其他依赖
 
 ```bash
 pip install -r requirements.txt
-pip install scikit-learn ultralytics  # 阶段一、二额外依赖
+pip install scikit-learn ultralytics lightning-utilities  # 阶段一、二额外依赖 + Lightning 工具
 ```
 
 ### 4. 下载预训练模型
 
-从 [Hugging Face](https://huggingface.co/Sonetto702/AeroGen) 下载预训练权重，放入 `./ckpt/` 目录：
+**原始 SD 1.5 权重**（从 [Hugging Face](https://huggingface.co/runwayml/stable-diffusion-v1-5) 下载）：
+
+```bash
+# 放入 ./ckpt/ 目录
+wget https://huggingface.co/runwayml/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly.ckpt \
+    -O ckpt/v1-5-pruned-emaonly.ckpt
+```
+
+**AeroGen 训练好的模型**（可选，从 [Hugging Face](https://huggingface.co/Sonetto702/AeroGen) 下载用于快速推理）：
 
 ```
 ckpt/
-├── aerogen_diorr_last.ckpt       # AeroGen 训练好的模型
-├── sd_1.5_rs_5w_best.ckpt        # SD 1.5 遥感微调权重
+├── v1-5-pruned-emaonly.ckpt      # 原始 SD 1.5 权重（必要）
+├── aerogen_diorr_last.ckpt       # AeroGen 训练好的模型（可选）
 └── clip/
     └── clip-vit-large-patch14/   # CLIP 模型 (HuggingFace 格式)
 ```
+
+> 注意：对于无人机图像，直接使用原始 SD 1.5 权重 (`v1-5-pruned-emaonly.ckpt`) 而非遥感微调权重，因为 UAV 场景与遥感卫星图像有显著差异。
 
 ---
 
@@ -91,15 +101,20 @@ datasets/VisDrone2019/focal_regions/train/
 └── meta.json        # 剪切映射信息（用于回拼）
 ```
 
-### 步骤 1.3：训练 AeroGen（VisDrone 数据）
-
-使用焦点区域数据训练：
+### 步骤 1.3：初始化权重并训练
 
 ```bash
+# 初始化权重（将 SD 1.5 权重合并到 VisDrone 模型结构中）
+python src/train/prepare_weight_r.py \
+    --sd_weights ckpt/v1-5-pruned-emaonly.ckpt \
+    --config configs/stable-diffusion/dual/v1-finetune-VisDrone.yaml \
+    --output ckpt/sd15_ini_visdrone.ckpt
+
+# 训练
 python main.py \
     --base configs/stable-diffusion/dual/v1-finetune-VisDrone.yaml \
     -t \
-    --prepare_weight ./ckpt/sd15_ini_r.ckpt
+    --pw ./ckpt/sd15_ini_visdrone.ckpt
 ```
 
 ### 步骤 1.4：推理（Focal 模式）
@@ -253,13 +268,20 @@ datasets/VisDrone2019/prototypes/
 └── meta.json
 ```
 
-### 步骤 3.2：训练（含 Prototype 条件）
+### 步骤 3.2：初始化权重并训练
 
 ```bash
+# 初始化权重
+python src/train/prepare_weight_r.py \
+    --sd_weights ckpt/v1-5-pruned-emaonly.ckpt \
+    --config configs/stable-diffusion/dual/v1-finetune-VisDrone-prototype.yaml \
+    --output ckpt/sd15_ini_visdrone_proto.ckpt
+
+# 训练（含 Prototype 条件）
 python main.py \
     --base configs/stable-diffusion/dual/v1-finetune-VisDrone-prototype.yaml \
     -t \
-    --prepare_weight ./ckpt/sd15_ini_r.ckpt
+    --pw ./ckpt/sd15_ini_visdrone_proto.ckpt
 ```
 
 ### 步骤 3.3：推理

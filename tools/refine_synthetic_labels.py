@@ -150,7 +150,7 @@ class TorchvisionDetector(BaseDetector):
             num_classes=num_classes + 1,  # +1 for background
             pretrained=False,
         )
-        state_dict = torch.load(ckpt_path, map_location=device)
+        state_dict = torch.load(ckpt_path, map_location=device, weights_only=False)
         if 'model_state_dict' in state_dict:
             state_dict = state_dict['model_state_dict']
         if 'state_dict' in state_dict:
